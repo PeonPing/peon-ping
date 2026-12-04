@@ -1,6 +1,7 @@
 ## Unreleased
 
 ### Fixed
+- **Windows `peon pause`, `resume` and `toggle` no longer overwrite nested `enabled` settings.** They replaced every `"enabled"` in `config.json`, so resuming also turned on `tts.enabled` and `trainer.enabled`. Only the top-level key changes now.
 - Reduce hook subprocess spawning and skip repeated working events without dropping approval notifications. omp now reports one lifecycle pair per prompt and ignores subagent events. Incorporates PRs #616, #617 and #618, thanks @shivam-sachit.
 - Preserve invoking-install configuration through symlinks, support symlinked relay packs within confinement, and detect JSON Codex hooks in status. PRs #603, #611 and #613, thanks @widechaos.
 - Reuse existing Codex JSON hooks on Unix and Windows, preserve other handlers and metadata, honor CODEX_HOME, and refuse unrelated mixed TOML/JSON event definitions before changing files.
