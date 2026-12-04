@@ -400,6 +400,28 @@ Describe "CLI config write preserves non-target keys" {
         $after.volume | Should -Be 0.3
         $after.default_pack | Should -Be "peasant"
     }
+
+    It "<Command> leaves nested enabled keys alone (tts=<Tts>, trainer=<Trainer>)" -ForEach @(
+        @{ Command = "--pause";  Start = $true;  Expected = $false; Tts = $true;  Trainer = $false }
+        @{ Command = "--resume"; Start = $false; Expected = $true;  Tts = $false; Trainer = $true }
+        @{ Command = "--toggle"; Start = $true;  Expected = $false; Tts = $true;  Trainer = $false }
+        @{ Command = "--toggle"; Start = $false; Expected = $true;  Tts = $false; Trainer = $true }
+    ) {
+        $script:env = New-TestHookEnv -ConfigOverrides @{
+            enabled = $Start
+            tts = @{ enabled = $Tts; mode = "sound-then-speak" }
+            trainer = @{ enabled = $Trainer }
+        }
+
+        Invoke-PeonCommand -HookPath $script:env.HookPath -Command $Command
+        $script:LastPeonExitCode | Should -Be 0
+
+        $after = Get-TestConfig $script:env.ConfigPath
+        $after.enabled | Should -Be $Expected
+        $after.tts.enabled | Should -Be $Tts
+        $after.tts.mode | Should -Be "sound-then-speak"
+        $after.trainer.enabled | Should -Be $Trainer
+    }
 }
 
 # ============================================================
