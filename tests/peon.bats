@@ -993,6 +993,33 @@ json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
   grep -q -- "-message codex/OpenAI Codex: done" "$TEST_DIR/terminal_notifier.log"
 }
 
+@test "{hostname} template variable prefers PEON_HOSTNAME" {
+  /usr/bin/python3 -c "
+import json
+cfg = json.load(open('$TEST_DIR/config.json'))
+cfg['notification_style'] = 'standard'
+cfg['notification_templates'] = {'stop': '{hostname}: {project} done'}
+json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
+"
+  PEON_HOSTNAME=prod-web-1 run_peon '{"hook_event_name":"Stop","cwd":"/tmp/myproject","session_id":"h-1","permission_mode":"default"}'
+  [ "$PEON_EXIT" -eq 0 ]
+  grep -q -- "-message prod-web-1: myproject done" "$TEST_DIR/terminal_notifier.log"
+}
+
+@test "{hostname} template variable falls back to the machine hostname" {
+  /usr/bin/python3 -c "
+import json
+cfg = json.load(open('$TEST_DIR/config.json'))
+cfg['notification_style'] = 'standard'
+cfg['notification_templates'] = {'stop': 'on {hostname}'}
+json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
+"
+  expected=$(/usr/bin/python3 -c "import socket; print(socket.gethostname())")
+  PEON_HOSTNAME= HOSTNAME= HOST= run_peon '{"hook_event_name":"Stop","cwd":"/tmp/myproject","session_id":"h-2","permission_mode":"default"}'
+  [ "$PEON_EXIT" -eq 0 ]
+  grep -qF -- "-message on $expected" "$TEST_DIR/terminal_notifier.log"
+}
+
 @test "state session_names overrides project name (set via /peon-ping-rename)" {
   /usr/bin/python3 -c "
 import json

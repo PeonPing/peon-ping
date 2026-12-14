@@ -6752,6 +6752,16 @@ if event == 'Notification':
 elif event == 'PermissionRequest':
     _tpl_key = 'permission'
 _tpl = _templates.get(_tpl_key, '')
+
+def _template_hostname():
+    # A per-shell label wins, so ip-10-0-1-42 can show up as prod-web-1.
+    for key in ('PEON_HOSTNAME', 'HOSTNAME', 'HOST'):
+        value = os.environ.get(key, '').strip()
+        if value:
+            return value
+    import socket
+    return socket.gethostname()
+
 _tpl_vars = _defaultdict(str, {
     'project': project,
     'summary': _template_summary(event_data),
@@ -6761,6 +6771,7 @@ _tpl_vars = _defaultdict(str, {
     'event': event,
     'ide': ide_label,
     'ide_id': session_ide,
+    'hostname': _template_hostname(),
 })
 if _tpl:
     try:
