@@ -396,7 +396,7 @@ peon-ping 有三个独立的控制开关，可以混合使用：
 - **notification_title_marker**（字符串，默认：`"●"`）：通知标题和终端标签标题前显示的字符。设为 `""` 可禁用。例如：`"🔔"`。
 - **notification_title_script**（字符串，默认：`""`）：在事件触发时运行的 Shell 命令，用于动态计算项目名称。可用环境变量：`PEON_SESSION_ID`、`PEON_CWD`、`PEON_HOOK_EVENT`、`PEON_SESSION_NAME`。使用标准输出（去除首尾空白，最多 50 字符）；非零退出码则继续查找下一层级。示例：`"basename $PEON_CWD"`。
 - **project_name_map**（对象，默认：`{}`）：将目录路径映射为通知中的自定义项目标签。键为路径模式，值为显示名称。
-- **notification_templates**（对象，默认：`{}`）：自定义通知事件的消息格式。键为事件类型（`stop`、`permission`、`error`、`idle`、`question`），值为支持变量替换的模板字符串。可用变量：`{project}`、`{summary}`、`{tool_name}`、`{status}`、`{event}`。
+- **notification_templates**（对象，默认：`{}`）：自定义通知事件的消息格式。键为事件类型（`stop`、`permission`、`error`、`idle`、`question`），值为支持变量替换的模板字符串。可用变量：`{project}`、`{hostname}`、`{summary}`、`{tool_name}`、`{status}`、`{event}`。`{hostname}` 优先取 `$PEON_HOSTNAME`、`$HOSTNAME` 或 `$HOST`，否则为本机主机名。
 
 ### 语音包选择层级
 
