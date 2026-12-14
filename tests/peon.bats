@@ -1001,7 +1001,7 @@ cfg['notification_style'] = 'standard'
 cfg['notification_templates'] = {'stop': '{hostname}: {project} done'}
 json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
 "
-  PEON_HOSTNAME=prod-web-1 run_peon '{"hook_event_name":"Stop","cwd":"/tmp/myproject","session_id":"h-1","permission_mode":"default"}'
+  PEON_HOSTNAME=prod-web-1 HOSTNAME=other-host HOST=other-host run_peon '{"hook_event_name":"Stop","cwd":"/tmp/myproject","session_id":"h-1","permission_mode":"default"}'
   [ "$PEON_EXIT" -eq 0 ]
   grep -q -- "-message prod-web-1: myproject done" "$TEST_DIR/terminal_notifier.log"
 }

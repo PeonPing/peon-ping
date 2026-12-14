@@ -5471,7 +5471,7 @@ export PEON_ENV_HOOK_TTY="$_PEON_HOOK_TTY"
 _PEON_PY_TMP=$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/peon-py-$$.py")
 trap 'rm -f "$_PEON_PY_TMP"' EXIT
 cat > "$_PEON_PY_TMP" <<PEON_LOCAL_PY_EOF
-import sys, json, os, re, random, time, shlex, tempfile, fnmatch
+import sys, json, os, re, random, time, shlex, tempfile, fnmatch, socket
 q = shlex.quote
 _peon_start = time.monotonic()
 
@@ -6759,7 +6759,6 @@ def _template_hostname():
         value = os.environ.get(key, '').strip()
         if value:
             return value
-    import socket
     return socket.gethostname()
 
 _tpl_vars = _defaultdict(str, {
