@@ -556,5 +556,48 @@ EOF
   rm -rf "$INSTALL_HOME/.rovodev"
   bash "$CLONE_DIR/install.sh"
   [ ! -d "$INSTALL_HOME/.rovodev" ]
+  [ ! -d "$INSTALL_HOME/.rovo" ]
+  teardown_install_env
+}
+
+# Rovo CLI (rovo) reads ~/.rovo/config.yml. Its default config ends with an
+# empty eventHooks block like this one.
+@test "install: registers Rovo CLI hooks in ~/.rovo/config.yml" {
+  setup_install_env
+  mkdir -p "$INSTALL_HOME/.rovo"
+  cat > "$INSTALL_HOME/.rovo/config.yml" <<EOF
+version: 1
+atlassianBillingSite: null
+eventHooks:
+  logFile: $INSTALL_HOME/.rovo/event_hooks.log
+  events: []
+EOF
+  bash "$CLONE_DIR/install.sh" > "$TEST_DIR/install.log"
+  local cfg="$INSTALL_HOME/.rovo/config.yml"
+  grep -q "Rovo CLI event hooks registered in $cfg" "$TEST_DIR/install.log"
+  for hook in on_complete on_error on_tool_permission on_user_prompt on_tool_start on_tool_end on_session_start on_session_end; do
+    grep -q "rovodev.sh $hook" "$cfg"
+  done
+  grep -q "logFile: $INSTALL_HOME/.rovo/event_hooks.log" "$cfg"
+  grep -q "atlassianBillingSite: null" "$cfg"
+  [ ! -d "$INSTALL_HOME/.rovodev" ]
+
+  # Re-running does not add the hooks twice
+  bash "$CLONE_DIR/install.sh" > "$TEST_DIR/install2.log"
+  grep -q "peon-ping hooks already present in Rovo CLI config — skipping" "$TEST_DIR/install2.log"
+  [ "$(grep -c "rovodev.sh" "$cfg")" -eq 8 ]
+  teardown_install_env
+}
+
+@test "install: registers hooks for both Rovo Dev CLI and Rovo CLI" {
+  setup_install_env
+  mkdir -p "$INSTALL_HOME/.rovodev" "$INSTALL_HOME/.rovo"
+  echo "someOtherConfig: true" > "$INSTALL_HOME/.rovodev/config.yml"
+  bash "$CLONE_DIR/install.sh" > "$TEST_DIR/install.log"
+  grep -q "Rovo Dev CLI event hooks registered in $INSTALL_HOME/.rovodev/config.yml" "$TEST_DIR/install.log"
+  grep -q "Rovo CLI event hooks created at $INSTALL_HOME/.rovo/config.yml" "$TEST_DIR/install.log"
+  [ "$(grep -c "rovodev.sh" "$INSTALL_HOME/.rovodev/config.yml")" -eq 8 ]
+  [ "$(grep -c "rovodev.sh" "$INSTALL_HOME/.rovo/config.yml")" -eq 8 ]
+  grep -q "someOtherConfig: true" "$INSTALL_HOME/.rovodev/config.yml"
   teardown_install_env
 }
