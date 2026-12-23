@@ -6536,6 +6536,17 @@ json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
   [[ "$output" == *"old line 2"* ]]
 }
 
+@test "logs --last N works when the install path has spaces" {
+  dir="$TEST_DIR/John Smith"
+  mkdir -p "$dir/logs" "$dir/packs"
+  cp "$TEST_DIR/config.json" "$dir/"
+  echo "old line" > "$dir/logs/peon-ping-2026-03-24.log"
+  echo "new line" > "$dir/logs/peon-ping-2026-03-25.log"
+  CLAUDE_PEON_DIR="$dir" run bash "$PEON_SH" logs --last 2
+  [ "$status" -eq 0 ]
+  [ "$output" = $'old line\nnew line' ]
+}
+
 @test "logs --session ID filters by session" {
   mkdir -p "$TEST_DIR/logs"
   today=$(date +%Y-%m-%d)

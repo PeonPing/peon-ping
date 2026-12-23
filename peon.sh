@@ -5366,9 +5366,8 @@ print(cfg.get('debug_retention_days', 7))
       --last)
         _n="${2:-50}"
         if [ -d "$LOG_DIR" ]; then
-          _files=$(ls -1 "$LOG_DIR"/peon-ping-*.log 2>/dev/null | sort)
-          if [ -n "$_files" ]; then
-            cat $_files | tail -n "$_n"
+          if [ -n "$(ls "$LOG_DIR"/peon-ping-*.log 2>/dev/null)" ]; then
+            cat "$LOG_DIR"/peon-ping-*.log | tail -n "$_n"
           else
             echo "peon-ping: no log files found"
           fi
