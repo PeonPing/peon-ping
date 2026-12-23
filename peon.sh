@@ -5388,11 +5388,11 @@ print(cfg.get('debug_retention_days', 7))
             echo "peon-ping: no log files found"
             exit 0
           fi
-          _matches=$(ls -1 "$LOG_DIR"/peon-ping-*.log 2>/dev/null | sort | xargs grep -F "session=$_sid" 2>/dev/null)
+          _matches=$(grep -h -F "session=$_sid" "$LOG_DIR"/peon-ping-*.log 2>/dev/null)
           if [ -z "$_matches" ]; then
             echo "peon-ping: no entries for session=$_sid across all log files"
           else
-            echo "$_matches" | sed 's/^[^:]*://'
+            echo "$_matches"
           fi
           exit 0
         fi
