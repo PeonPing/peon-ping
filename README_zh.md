@@ -629,7 +629,7 @@ peon-ping 适用于任何支持钩子的代理式 IDE。适配器将 IDE 特定�
 | **Google Antigravity** | 适配器 | `bash adapters/antigravity.sh` / `powershell adapters/antigravity.ps1`。无头 / macOS LaunchAgent 场景可用 `bash adapters/antigravity-py.sh --install`（基于 Python `watchdog` 的守护进程，需要 `pip3 install watchdog`）。该守护进程解析 `brain/**/transcript.jsonl` 判断回合边界，并从 `cli.log` 读取权限确认提示，可提供与 Claude Code 相同的五种提示音。没有 transcript 的旧版 `conversations/*.pb` 与 `*.db` 会话则回退到 45 秒空闲计时器（`ANTIGRAVITY_IDLE_SECONDS`）。 |
 | **Kimi Code** | 适配器 | `bash adapters/kimi.sh --install` / `powershell adapters/kimi.ps1 -Install`（[设置](#kimi-code-设置)） |
 | **OpenClaw** | 适配器 | 调用 `adapters/openclaw.sh <event>`（或 `openclaw.ps1`），支持所有 CESP 分类和原生 Claude Code 事件名 |
-| **Rovo Dev CLI** | 适配器 | 如果 `~/.rovodev` 存在，`install.sh` 会自动注册，或手动添加钩子到 `~/.rovodev/config.yml`（[设置](#rovo-dev-cli-设置)） |
+| **Rovo Dev CLI** / **Rovo CLI** | 适配器 | 如果 `~/.rovodev` 或 `~/.rovo` 存在，`install.sh` 会自动注册，或手动添加钩子到 `~/.rovodev/config.yml` / `~/.rovo/config.yml`（[设置](#rovo-dev-cli-设置)） |
 | **DeepAgents** | 适配器 | `bash adapters/deepagents.sh` / `powershell adapters/deepagents.ps1`（[设置](#deepagents-设置)） |
 | **oh-my-pi (omp)** | 适配器 | `bash adapters/omp.sh`（[设置](#oh-my-pi-omp-设置)） |
 | **Qwen Code** | 适配器 | 添加指向 `adapters/qwen.sh`（Windows 用 `.ps1`）的钩子（[设置](#qwen-code-设置)） |
@@ -985,17 +985,17 @@ curl -fsSL https://raw.githubusercontent.com/PeonPing/peon-ping/main/adapters/ki
 
 ### Rovo Dev CLI 设置
 
-[Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/)（Atlassian）的 shell 适配器，完全符合 [CESP v1.0](https://github.com/PeonPing/openpeon) 规范。
+[Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/)（Atlassian）的 shell 适配器，完全符合 [CESP v1.0](https://github.com/PeonPing/openpeon) 规范。它同样适用于 Rovo CLI（`rovo`），Rovo CLI 从 `~/.rovo/config.yml` 读取相同的事件钩子。
 
 **自动设置：**
 
-如果运行 `install.sh` 或 `peon-ping-setup` 时 `~/.rovodev/config.yml` 存在，事件钩子会自动注册。
+如果运行 `install.sh` 或 `peon-ping-setup` 时 `~/.rovodev/config.yml` 存在，事件钩子会自动注册。`~/.rovo` 存在时，`install.sh` 也会为 Rovo CLI 自动注册。
 
 **手动设置：**
 
 1. 确保已安装 peon-ping（`curl -fsSL https://peonping.com/install | bash`）
 
-2. 添加到 `~/.rovodev/config.yml`：
+2. 添加到 `~/.rovodev/config.yml`（Rovo Dev CLI）或 `~/.rovo/config.yml`（Rovo CLI）：
 
    ```yaml
    eventHooks:
@@ -1011,7 +1011,7 @@ curl -fsSL https://raw.githubusercontent.com/PeonPing/peon-ping/main/adapters/ki
            - command: bash ~/.claude/hooks/peon-ping/adapters/rovodev.sh on_tool_permission
    ```
 
-3. 重启 Rovo Dev CLI 以使钩子生效。
+3. 重启 Rovo Dev CLI 或 Rovo CLI 以使钩子生效。
 
 **事件映射：**
 

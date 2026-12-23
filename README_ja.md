@@ -628,7 +628,7 @@ peon-ping はフックをサポートする任意のエージェント型 IDE �
 | **Google Antigravity** | アダプター | `bash adapters/antigravity.sh` / `powershell adapters/antigravity.ps1`。ヘッドレス / macOS LaunchAgent 用途には `bash adapters/antigravity-py.sh --install`（Python `watchdog` ベース、`pip3 install watchdog` が必要）もあります。Python ウォッチャーは `brain/**/transcript.jsonl` からターンの境界を、`cli.log` から許可要求を読み取り、Claude Code と同じ 5 種類の通知音を提供します。transcript がない旧来の `conversations/*.pb` と `*.db` セッションには 45 秒のアイドルタイマー（`ANTIGRAVITY_IDLE_SECONDS`）を使用します。 |
 | **Kimi Code** | アダプター | `bash adapters/kimi.sh --install` / `powershell adapters/kimi.ps1 -Install`（[セットアップ](#kimi-code-セットアップ)） |
 | **OpenClaw** | アダプター | OpenClaw スキルから `adapters/openclaw.sh <event>`（または `openclaw.ps1`）を呼び出し |
-| **Rovo Dev CLI** | アダプター | `~/.rovodev` が存在する場合 `install.sh` が自動登録、または `~/.rovodev/config.yml` にフックを手動追加（[セットアップ](#rovo-dev-cli-セットアップ)） |
+| **Rovo Dev CLI** / **Rovo CLI** | アダプター | `~/.rovodev` または `~/.rovo` が存在する場合 `install.sh` が自動登録、または `~/.rovodev/config.yml` / `~/.rovo/config.yml` にフックを手動追加（[セットアップ](#rovo-dev-cli-セットアップ)） |
 | **DeepAgents** | アダプター | `bash adapters/deepagents.sh` / `powershell adapters/deepagents.ps1`（[セットアップ](#deepagents-セットアップ)） |
 | **oh-my-pi (omp)** | アダプター | `bash adapters/omp.sh`（[セットアップ](#oh-my-pi-omp-セットアップ)） |
 
@@ -958,17 +958,17 @@ curl -fsSL https://raw.githubusercontent.com/PeonPing/peon-ping/main/adapters/ki
 
 ### Rovo Dev CLI セットアップ
 
-[Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/)（Atlassian）用のシェルアダプター。[CESP v1.0](https://github.com/PeonPing/openpeon) に完全準拠。
+[Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/)（Atlassian）用のシェルアダプター。[CESP v1.0](https://github.com/PeonPing/openpeon) に完全準拠。同じイベントフックを `~/.rovo/config.yml` から読み込む Rovo CLI（`rovo`）でも動作します。
 
 **自動セットアップ：**
 
-`install.sh` または `peon-ping-setup` 実行時に `~/.rovodev/config.yml` が存在する場合、イベントフックが自動登録されます。
+`install.sh` または `peon-ping-setup` 実行時に `~/.rovodev/config.yml` が存在する場合、イベントフックが自動登録されます。`~/.rovo` が存在する場合、`install.sh` は Rovo CLI にも同様に登録します。
 
 **手動セットアップ：**
 
 1. peon-ping がインストール済みであることを確認（`curl -fsSL https://peonping.com/install | bash`）
 
-2. `~/.rovodev/config.yml` に追加：
+2. `~/.rovodev/config.yml`（Rovo Dev CLI）または `~/.rovo/config.yml`（Rovo CLI）に追加：
 
    ```yaml
    eventHooks:
@@ -984,7 +984,7 @@ curl -fsSL https://raw.githubusercontent.com/PeonPing/peon-ping/main/adapters/ki
            - command: bash ~/.claude/hooks/peon-ping/adapters/rovodev.sh on_tool_permission
    ```
 
-3. Rovo Dev CLI を再起動してフックを有効化。
+3. Rovo Dev CLI または Rovo CLI を再起動してフックを有効化。
 
 **イベントマッピング：**
 
