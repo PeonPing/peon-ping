@@ -4,6 +4,15 @@ load setup.bash
 
 setup() {
   setup_test_env
+  "$PEON_PY" - "$TEST_DIR" <<'PYTHON'
+import sys, wave
+from pathlib import Path
+
+for path in Path(sys.argv[1], 'packs').glob('*/sounds/*.wav'):
+    with wave.open(str(path), 'wb') as sound:
+        sound.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        sound.writeframes(bytes(160))
+PYTHON
   cat > "$TEST_DIR/config.json" <<'JSON'
 {
   "default_pack": "peon", "volume": 0.5, "enabled": true,
@@ -43,6 +52,41 @@ entry = state['session_packs'][sys.argv[2]]
 pack = entry['pack'] if isinstance(entry, dict) else entry
 assert pack == sys.argv[3], (sys.argv[2], pack, sys.argv[3])
 PYTHON
+}
+
+@test "rotation: concurrent hooks preserve both session assignments" {
+  "$PEON_PY" - "$TEST_DIR/config.json" <<'PYTHON'
+import json, sys
+
+path = sys.argv[1]
+with open(path) as f:
+    cfg = json.load(f)
+cfg['notification_title_script'] = 'exec sh "$CLAUDE_PEON_DIR/wait-for-session.sh"'
+with open(path, 'w') as f:
+    json.dump(cfg, f)
+PYTHON
+  # The title script runs after reading state. Hold the first hook here long
+  # enough for an unlocked second hook to write its own snapshot.
+  cat > "$TEST_DIR/wait-for-session.sh" <<'SCRIPT'
+[ "$PEON_SESSION_ID" = first ] || exit 0
+: > "$CLAUDE_PEON_DIR/first-read"
+while ! grep -q '"second"' "$CLAUDE_PEON_DIR/.state.json"; do
+  sleep 0.02
+done
+SCRIPT
+  bash "$PEON_SH" <<<'{"hook_event_name":"SessionStart","session_id":"first"}' &
+  first_pid=$!
+  for ((i=0; i<200; i++)); do
+    [ ! -f "$TEST_DIR/first-read" ] || break
+    sleep 0.02
+  done
+  [ -f "$TEST_DIR/first-read" ]
+  bash "$PEON_SH" <<<'{"hook_event_name":"SessionStart","session_id":"second"}' &
+  second_pid=$!
+  wait "$first_pid"
+  wait "$second_pid"
+  assert_session_pack first peon
+  assert_session_pack second sc_kerrigan
 }
 
 @test "rotation: rapid independent sessions in the same directory each advance round-robin" {

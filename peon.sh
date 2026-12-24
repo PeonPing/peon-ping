@@ -5842,7 +5842,17 @@ if _excluded_dir_pattern:
     print('PEON_EXIT=true')
     sys.exit(0)
 
-# --- Load state ---
+# Lock a sidecar file because atomic writes replace the state file's inode.
+# Keep it open until the state is saved, or until an early exit.
+os.makedirs(os.path.dirname(state_file) or '.', exist_ok=True)
+state_lock = open(state_file + '.lock', 'a+b')
+if os.name == 'nt':
+    import msvcrt
+    state_lock.seek(0)
+    msvcrt.locking(state_lock.fileno(), msvcrt.LK_LOCK, 1)
+else:
+    import fcntl
+    fcntl.flock(state_lock, fcntl.LOCK_EX)
 state = read_state(state_file)
 
 log('state', sessions=len(state.get('agent_sessions', [])), rotation_index=state.get('rotation_index', 0), last_stop=state.get('last_stop_time', 0))
@@ -6683,6 +6693,8 @@ elif not trainer_cfg.get('enabled', False):
 # --- Write state once ---
 if state_dirty:
     write_state(state, state_file)
+state_lock.close()
+if state_dirty:
     # --- Relay state push ---
     if state.get('last_active'):
         import urllib.request as _ureq
