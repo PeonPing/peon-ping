@@ -6536,6 +6536,17 @@ json.dump(cfg, open('$TEST_DIR/config.json', 'w'))
   [[ "$output" == *"old line 2"* ]]
 }
 
+@test "logs --last N works when the install path has spaces" {
+  dir="$TEST_DIR/John Smith"
+  mkdir -p "$dir/logs" "$dir/packs"
+  cp "$TEST_DIR/config.json" "$dir/"
+  echo "old line" > "$dir/logs/peon-ping-2026-03-24.log"
+  echo "new line" > "$dir/logs/peon-ping-2026-03-25.log"
+  CLAUDE_PEON_DIR="$dir" run bash "$PEON_SH" logs --last 2
+  [ "$status" -eq 0 ]
+  [ "$output" = $'old line\nnew line' ]
+}
+
 @test "logs --session ID filters by session" {
   mkdir -p "$TEST_DIR/logs"
   today=$(date +%Y-%m-%d)
@@ -6695,6 +6706,26 @@ LOG
   # Verify chronological order: line 1 should be earliest
   first_line=$(echo "$output" | head -1)
   [[ "$first_line" == *"2026-03-23"* ]]
+}
+
+@test "logs --session ID --all keeps whole lines from a single log file" {
+  mkdir -p "$TEST_DIR/logs"
+  line="ts=2026-03-25T10:00:00 inv=aa11 session=abc123 phase=[hook] event=Start"
+  echo "$line" > "$TEST_DIR/logs/peon-ping-2026-03-25.log"
+  run bash "$PEON_SH" logs --session abc123 --all
+  [ "$status" -eq 0 ]
+  [ "$output" = "$line" ]
+}
+
+@test "logs --session ID --all works when the install path has spaces" {
+  dir="$TEST_DIR/John Smith"
+  mkdir -p "$dir/logs" "$dir/packs"
+  cp "$TEST_DIR/config.json" "$dir/"
+  line="ts=2026-03-25T10:00:00 inv=aa11 session=abc123 phase=[hook] event=Start"
+  echo "$line" > "$dir/logs/peon-ping-2026-03-25.log"
+  CLAUDE_PEON_DIR="$dir" run bash "$PEON_SH" logs --session abc123 --all
+  [ "$status" -eq 0 ]
+  [ "$output" = "$line" ]
 }
 
 @test "logs --session ID --all with no matches shows message" {
