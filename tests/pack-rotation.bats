@@ -89,6 +89,93 @@ SCRIPT
   assert_session_pack second sc_kerrigan
 }
 
+set_rotation_activity() {
+  "$PEON_PY" - "$TEST_DIR/config.json" "$1" "$2" <<'PYTHON'
+import json, sys
+
+path, mode, window = sys.argv[1:]
+with open(path) as f:
+    cfg = json.load(f)
+cfg['pack_rotation_mode'] = mode
+cfg['pack_rotation_active_window_seconds'] = int(window)
+with open(path, 'w') as f:
+    json.dump(cfg, f)
+PYTHON
+}
+
+mock_rotation_choice() {
+  # The routing interpreter is isolated (-I), so PYTHONPATH/sitecustomize is
+  # intentionally ignored. Bootstrap the unchanged routing file in that same
+  # isolated interpreter, controlling only pack randomness, not sound choice.
+  export TEST_RANDOM_PACK="$1"
+  cat > "$MOCK_BIN/python3" <<'SCRIPT'
+#!/bin/bash
+if [ "$#" -eq 2 ] && [ "$1" = -I ] && [ -f "$2" ]; then
+  exec "$PEON_PY" -I -c '
+import os, random, runpy, sys
+choice = random.choice
+def choose(values):
+    if values == ["peon", "sc_kerrigan"]:
+        return os.environ["TEST_RANDOM_PACK"]
+    return choice(values)
+random.choice = choose
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+' "$2"
+fi
+exec "$PEON_PY" "$@"
+SCRIPT
+  chmod +x "$MOCK_BIN/python3"
+}
+
+@test "rotation: active pack avoidance skips a random repeat" {
+  set_rotation_activity random 300
+  mock_rotation_choice peon
+  run_peon '{"hook_event_name":"SessionStart","session_id":"first"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"second"}'
+  assert_session_pack first peon
+  assert_session_pack second sc_kerrigan
+}
+
+@test "rotation: active pack avoidance skips an occupied round-robin slot" {
+  set_rotation_activity round-robin 300
+  run_peon '{"hook_event_name":"SessionStart","session_id":"first"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"ended"}'
+  run_peon '{"hook_event_name":"SessionEnd","session_id":"ended"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"second"}'
+  assert_session_pack first peon
+  assert_session_pack second sc_kerrigan
+}
+
+@test "rotation: active pack avoidance reuses the least recently active pack when all are held" {
+  set_rotation_activity round-robin 300
+  run_peon '{"hook_event_name":"SessionStart","session_id":"first"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"second"}'
+  run_peon '{"hook_event_name":"UserPromptSubmit","session_id":"first"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"third"}'
+  assert_session_pack first peon
+  assert_session_pack second sc_kerrigan
+  assert_session_pack third sc_kerrigan
+}
+
+@test "rotation: active pack avoidance stops reserving a pack outside the activity window" {
+  set_rotation_activity random 30
+  mock_rotation_choice peon
+  run_peon '{"hook_event_name":"SessionStart","session_id":"first"}'
+  "$PEON_PY" - "$TEST_DIR/.state.json" <<'PYTHON'
+import json, sys
+
+path = sys.argv[1]
+with open(path) as f:
+    state = json.load(f)
+state['session_packs']['first']['last_used'] -= 60
+with open(path, 'w') as f:
+    json.dump(state, f)
+PYTHON
+  run_peon '{"hook_event_name":"SessionStart","session_id":"second"}'
+  assert_session_pack second peon
+}
+
 @test "rotation: rapid independent sessions in the same directory each advance round-robin" {
   run_peon '{"hook_event_name":"SessionStart","cwd":"/tmp/project","session_id":"first"}'
   assert_session_pack first peon
@@ -118,27 +205,7 @@ json.dump({'last_active': {'session_id': 'other', 'pack': 'peon',
                          'timestamp': time.time(), 'event': 'UserPromptSubmit'}},
           open(root + '/.state.json', 'w'))
 PYTHON
-  # The routing interpreter is isolated (-I), so PYTHONPATH/sitecustomize is
-  # intentionally ignored. Bootstrap the unchanged routing file in that same
-  # isolated interpreter, controlling only pack randomness, not sound choice.
-  cat > "$MOCK_BIN/python3" <<'SCRIPT'
-#!/bin/bash
-if [ "$#" -eq 2 ] && [ "$1" = -I ] && [ -f "$2" ]; then
-  exec "$PEON_PY" -I -c '
-import random, runpy, sys
-choice = random.choice
-def choose(values):
-    if values == ["peon", "sc_kerrigan"]:
-        return "sc_kerrigan"
-    return choice(values)
-random.choice = choose
-sys.argv = sys.argv[1:]
-runpy.run_path(sys.argv[0], run_name="__main__")
-' "$2"
-fi
-exec "$PEON_PY" "$@"
-SCRIPT
-  chmod +x "$MOCK_BIN/python3"
+  mock_rotation_choice sc_kerrigan
   run_peon '{"hook_event_name":"SessionStart","cwd":"/tmp/project","session_id":"new"}'
   assert_session_pack new sc_kerrigan
 }
@@ -157,6 +224,7 @@ SCRIPT
 }
 
 @test "rotation: cached resume and compact preserve their pack after another session runs" {
+  set_rotation_activity round-robin 300
   run_peon '{"hook_event_name":"SessionStart","cwd":"/tmp/project","session_id":"first"}'
   run_peon '{"hook_event_name":"SessionStart","cwd":"/tmp/project","session_id":"second"}'
   run_peon '{"hook_event_name":"SessionStart","source":"resume","cwd":"/tmp/project","session_id":"first"}'
@@ -169,6 +237,7 @@ SCRIPT
 }
 
 @test "rotation: explicit compact with a new ID inherits on the same terminal and directory" {
+  set_rotation_activity round-robin 300
   export TEST_HOOK_TTY=ttys001
   run_peon '{"hook_event_name":"PreCompact","cwd":"/tmp/project","session_id":"first"}'
   count_before=$(afplay_call_count)
@@ -250,6 +319,7 @@ PYTHON
 }
 
 @test "rotation: identified child inherits its parent pack after unrelated activity" {
+  set_rotation_activity round-robin 300
   run_peon '{"hook_event_name":"SubagentStart","cwd":"/tmp/project","session_id":"parent","agent_id":"child-agent"}'
   run_peon '{"hook_event_name":"UserPromptSubmit","cwd":"/tmp/other","session_id":"unrelated"}'
   run_peon '{"hook_event_name":"SessionStart","cwd":"/tmp/project","session_id":"child","agent_id":"child-agent"}'

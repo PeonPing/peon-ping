@@ -2363,6 +2363,21 @@ JSON
   [[ "$sound" == *"/packs/sc_kerrigan/sounds/"* ]]
 }
 
+@test "pack rotation can reuse an active pack when the activity window is omitted" {
+  cat > "$TEST_DIR/config.json" <<'JSON'
+{
+  "pack_rotation": ["peon", "sc_kerrigan"],
+  "pack_rotation_mode": "round-robin",
+  "session_start_cooldown_seconds": 0
+}
+JSON
+  run_peon '{"hook_event_name":"SessionStart","session_id":"active"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"ended"}'
+  run_peon '{"hook_event_name":"SessionEnd","session_id":"ended"}'
+  run_peon '{"hook_event_name":"SessionStart","session_id":"new"}'
+  [[ "$(afplay_sound)" == *"/packs/peon/sounds/"* ]]
+}
+
 @test "pack_rotation keeps same pack within a session" {
   cat > "$TEST_DIR/config.json" <<'JSON'
 {

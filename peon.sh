@@ -4548,6 +4548,10 @@ if 'ide_rules' not in cfg:
     cfg['ide_rules'] = []
     changed = True
     migrations.append('ide_rules')
+if 'pack_rotation_active_window_seconds' not in cfg:
+    cfg['pack_rotation_active_window_seconds'] = 0
+    changed = True
+    migrations.append('pack_rotation_active_window_seconds')
 if 'notification_all_screens' not in cfg:
     _theme = cfg.get('overlay_theme', '')
     # Default overlay always showed on all screens; themed overlays (glass/jarvis/sakura) only showed on the focused screen
@@ -5987,6 +5991,8 @@ elif pack_rotation and rotation_mode in ('random', 'round-robin', 'shuffle'):
     else:
         # Automatic rotation: reuse a pinned pack, or inherit only when the
         # event identifies the same conversation or a spawned subagent.
+        active_window = cfg.get('pack_rotation_active_window_seconds', 0)
+        avoid_active_packs = type(active_window) in (int, float) and active_window > 0
         session_packs = state.get('session_packs', {})
         _sp_entry = session_packs.get(session_id)
         _sp_pack = _sp_entry.get('pack', '') if isinstance(_sp_entry, dict) else (_sp_entry or '')
@@ -6033,13 +6039,28 @@ elif pack_rotation and rotation_mode in ('random', 'round-robin', 'shuffle'):
                     active_pack = la_pack
                     inherited = True
             if not inherited:
+                candidates = pack_rotation
+                if avoid_active_packs:
+                    recent_packs = {}
+                    for entry in session_packs.values():
+                        if isinstance(entry, dict):
+                            pack = entry.get('pack')
+                            last_used = entry.get('last_used', 0)
+                            if pack in pack_rotation and last_used >= now - active_window:
+                                recent_packs[pack] = max(last_used, recent_packs.get(pack, 0))
+                    candidates = [pack for pack in pack_rotation if pack not in recent_packs]
+                    if not candidates:
+                        oldest_use = min(recent_packs.values())
+                        candidates = [pack for pack in pack_rotation if recent_packs[pack] == oldest_use]
                 if rotation_mode == 'round-robin':
                     rotation_index = state.get('rotation_index', 0) % len(pack_rotation)
+                    while pack_rotation[rotation_index] not in candidates:
+                        rotation_index = (rotation_index + 1) % len(pack_rotation)
                     active_pack = pack_rotation[rotation_index]
                     state['rotation_index'] = rotation_index + 1
                 else:
-                    active_pack = random.choice(pack_rotation)
-            session_packs[session_id] = active_pack
+                    active_pack = random.choice(candidates)
+            session_packs[session_id] = dict(pack=active_pack, last_used=now) if avoid_active_packs else active_pack
             state['session_packs'] = session_packs
             state_dirty = True
 else:
