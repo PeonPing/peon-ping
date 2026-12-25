@@ -4,6 +4,15 @@ load setup.bash
 
 setup() {
   setup_test_env
+  "$PEON_PY" - "$TEST_DIR" <<'PYTHON'
+import sys, wave
+from pathlib import Path
+
+for path in Path(sys.argv[1], 'packs').glob('*/sounds/*.wav'):
+    with wave.open(str(path), 'wb') as sound:
+        sound.setparams((1, 2, 8000, 0, 'NONE', 'not compressed'))
+        sound.writeframes(bytes(160))
+PYTHON
   cat > "$TEST_DIR/config.json" <<'JSON'
 {
   "default_pack": "peon", "volume": 0.5, "enabled": true,
@@ -43,6 +52,95 @@ entry = state['session_packs'][sys.argv[2]]
 pack = entry['pack'] if isinstance(entry, dict) else entry
 assert pack == sys.argv[3], (sys.argv[2], pack, sys.argv[3])
 PYTHON
+}
+
+use_routing_python_fixture() {
+  cat > "$MOCK_BIN/python3" <<'SCRIPT'
+#!/bin/bash
+if [ "$#" -eq 2 ] && [ "$1" = -I ] && [ -f "$2" ]; then
+  exec "$PEON_PY" -I "$TEST_DIR/routing-fixture.py" "$2"
+fi
+exec "$PEON_PY" "$@"
+SCRIPT
+  chmod +x "$MOCK_BIN/python3"
+  cat > "$TEST_DIR/routing-fixture.py"
+}
+
+@test "rotation: concurrent hooks preserve both session assignments" {
+  # Pause after the first snapshot so the unlocked hook can lose an update.
+  use_routing_python_fixture <<'PYTHON'
+import json, os, runpy, sys, time
+from pathlib import Path
+
+load = json.load
+state_file = Path(os.environ['PEON_ENV_STATE'])
+
+def pause_after_state_read(stream, *args, **kwargs):
+    state = load(stream, *args, **kwargs)
+    if getattr(stream, 'name', '') == str(state_file):
+        state_file.with_name('first-read').touch()
+        deadline = time.monotonic() + 2
+        while '"second"' not in state_file.read_text() and time.monotonic() < deadline:
+            time.sleep(0.02)
+    return state
+
+if os.environ.get('TEST_PAUSE_STATE_READ'):
+    json.load = pause_after_state_read
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+PYTHON
+  TEST_PAUSE_STATE_READ=1 bash "$PEON_SH" <<<'{"hook_event_name":"SessionStart","session_id":"first"}' &
+  first_pid=$!
+  for ((i=0; i<200; i++)); do
+    [ ! -f "$TEST_DIR/first-read" ] || break
+    sleep 0.02
+  done
+  [ -f "$TEST_DIR/first-read" ]
+  bash "$PEON_SH" <<<'{"hook_event_name":"SessionStart","session_id":"second"}' &
+  second_pid=$!
+  wait "$first_pid"
+  wait "$second_pid"
+  assert_session_pack first peon
+  assert_session_pack second sc_kerrigan
+}
+
+@test "rotation: remote pack icon lookup starts after saving the assignment" {
+  "$PEON_PY" - "$TEST_DIR/packs/peon/manifest.json" <<'PYTHON'
+import json, sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+manifest = json.loads(path.read_text())
+manifest['icon'] = 'https://fixture.invalid/icon.png'
+path.write_text(json.dumps(manifest))
+PYTHON
+  use_routing_python_fixture <<'PYTHON'
+import io, json, os, runpy, sys, urllib.request
+from pathlib import Path
+
+def icon_response():
+    state = json.loads(Path(os.environ['PEON_ENV_STATE']).read_text())
+    assert 'first' in state.get('session_packs', {})
+    return io.BytesIO(b'test icon')
+
+urlopen = urllib.request.urlopen
+def fetch(url, *args, **kwargs):
+    if url == 'https://fixture.invalid/icon.png':
+        assert kwargs.get('timeout', 0) > 0
+        return icon_response()
+    return urlopen(url, *args, **kwargs)
+
+def retrieve(url, filename):
+    Path(filename).write_bytes(icon_response().read())
+
+urllib.request.urlopen = fetch
+urllib.request.urlretrieve = retrieve
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+PYTHON
+  run_peon '{"hook_event_name":"SessionStart","session_id":"first"}'
+  icon=$(resolved_icon)
+  [ -f "$icon" ]
 }
 
 @test "rotation: rapid independent sessions in the same directory each advance round-robin" {
