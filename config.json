@@ -24,6 +24,7 @@
   "no_rc": false,
   "pack_rotation": [],
   "pack_rotation_mode": "random",
+  "pack_rotation_active_window_seconds": 0,
   "path_rules": [],
   "exclude_dirs": [],
   "ide_rules": [],

@@ -4548,6 +4548,10 @@ if 'ide_rules' not in cfg:
     cfg['ide_rules'] = []
     changed = True
     migrations.append('ide_rules')
+if 'pack_rotation_active_window_seconds' not in cfg:
+    cfg['pack_rotation_active_window_seconds'] = 0
+    changed = True
+    migrations.append('pack_rotation_active_window_seconds')
 if 'notification_all_screens' not in cfg:
     _theme = cfg.get('overlay_theme', '')
     # Default overlay always showed on all screens; themed overlays (glass/jarvis/sakura) only showed on the focused screen
@@ -5842,7 +5846,26 @@ if _excluded_dir_pattern:
     print('PEON_EXIT=true')
     sys.exit(0)
 
-# --- Load state ---
+# Lock a sidecar file because atomic writes replace the state file's inode.
+# Keep it open until the state is saved, or until an early exit.
+os.makedirs(os.path.dirname(state_file) or '.', exist_ok=True)
+state_lock = open(state_file + '.lock', 'a+b')
+if os.name == 'nt':
+    import errno, msvcrt
+    state_lock.seek(0)
+    # The blocking CRT call retries only once per second.
+    lock_deadline = time.monotonic() + 8
+    while True:
+        try:
+            msvcrt.locking(state_lock.fileno(), msvcrt.LK_NBLCK, 1)
+            break
+        except OSError as exc:
+            if exc.errno != errno.EACCES or time.monotonic() >= lock_deadline:
+                raise
+            time.sleep(0.02)
+else:
+    import fcntl
+    fcntl.flock(state_lock, fcntl.LOCK_EX)
 state = read_state(state_file)
 
 log('state', sessions=len(state.get('agent_sessions', [])), rotation_index=state.get('rotation_index', 0), last_stop=state.get('last_stop_time', 0))
@@ -5977,6 +6000,8 @@ elif pack_rotation and rotation_mode in ('random', 'round-robin', 'shuffle'):
     else:
         # Automatic rotation: reuse a pinned pack, or inherit only when the
         # event identifies the same conversation or a spawned subagent.
+        active_window = cfg.get('pack_rotation_active_window_seconds', 0)
+        avoid_active_packs = type(active_window) in (int, float) and active_window > 0
         session_packs = state.get('session_packs', {})
         _sp_entry = session_packs.get(session_id)
         _sp_pack = _sp_entry.get('pack', '') if isinstance(_sp_entry, dict) else (_sp_entry or '')
@@ -6023,13 +6048,28 @@ elif pack_rotation and rotation_mode in ('random', 'round-robin', 'shuffle'):
                     active_pack = la_pack
                     inherited = True
             if not inherited:
+                candidates = pack_rotation
+                if avoid_active_packs:
+                    recent_packs = {}
+                    for entry in session_packs.values():
+                        if isinstance(entry, dict):
+                            pack = entry.get('pack')
+                            last_used = entry.get('last_used', 0)
+                            if pack in pack_rotation and last_used >= now - active_window:
+                                recent_packs[pack] = max(last_used, recent_packs.get(pack, 0))
+                    candidates = [pack for pack in pack_rotation if pack not in recent_packs]
+                    if not candidates:
+                        oldest_use = min(recent_packs.values())
+                        candidates = [pack for pack in pack_rotation if recent_packs[pack] == oldest_use]
                 if rotation_mode == 'round-robin':
                     rotation_index = state.get('rotation_index', 0) % len(pack_rotation)
+                    while pack_rotation[rotation_index] not in candidates:
+                        rotation_index = (rotation_index + 1) % len(pack_rotation)
                     active_pack = pack_rotation[rotation_index]
                     state['rotation_index'] = rotation_index + 1
                 else:
-                    active_pack = random.choice(pack_rotation)
-            session_packs[session_id] = active_pack
+                    active_pack = random.choice(candidates)
+            session_packs[session_id] = dict(pack=active_pack, last_used=now) if avoid_active_packs else active_pack
             state['session_packs'] = session_packs
             state_dirty = True
 else:
@@ -6042,91 +6082,95 @@ state['last_active'] = dict(session_id=session_id, pack=active_pack,
 state_dirty = True
 
 # --- Project name (priority chain: session_names[id] > CLAUDE_SESSION_NAME > .peon-label > notification_title_script > project_name_map > title_override > git repo > folder) ---
-project = None
-project_from_title_override = False
+def resolve_project():
+    project = None
+    project_from_title_override = False
 
-# -1. State-based session name (set via /peon-ping-rename, highest priority)
-if session_id:
-    _sn_state = state.get('session_names', {}).get(session_id, '').strip()
-    if _sn_state: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn_state[:50])
+    # -1. State-based session name (set via /peon-ping-rename, highest priority)
+    if session_id:
+        _sn_state = state.get('session_names', {}).get(session_id, '').strip()
+        if _sn_state: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn_state[:50])
 
-# -0.5. TTY-based session name fallback — persists across /clear (terminal PTY doesn't change when
-# session_id resets) and is unique per terminal tab (each tab has its own PTY).
-# Composite key tty::cwd adds project-level isolation as a safety net.
-hook_tty_key = (hook_tty + '::' + cwd) if hook_tty else cwd
-if not project and hook_tty_key:
-    _sn_tty = state.get('tty_names', {}).get(hook_tty_key, '').strip()
-    if _sn_tty: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn_tty[:50])
+    # -0.5. TTY-based session name fallback — persists across /clear (terminal PTY doesn't change when
+    # session_id resets) and is unique per terminal tab (each tab has its own PTY).
+    # Composite key tty::cwd adds project-level isolation as a safety net.
+    hook_tty_key = (hook_tty + '::' + cwd) if hook_tty else cwd
+    if not project and hook_tty_key:
+        _sn_tty = state.get('tty_names', {}).get(hook_tty_key, '').strip()
+        if _sn_tty: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn_tty[:50])
 
-# 0. CLAUDE_SESSION_NAME env var (per-terminal session override)
-if not project:
-    _sn = os.environ.get('CLAUDE_SESSION_NAME', '').strip()
-    if _sn: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn[:50])
+    # 0. CLAUDE_SESSION_NAME env var (per-terminal session override)
+    if not project:
+        _sn = os.environ.get('CLAUDE_SESSION_NAME', '').strip()
+        if _sn: project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _sn[:50])
 
-# 1. .peon-label file in project root
-if not project and cwd:
-    _lf = os.path.join(cwd, '.peon-label')
-    if os.path.isfile(_lf):
+    # 1. .peon-label file in project root
+    if not project and cwd:
+        _lf = os.path.join(cwd, '.peon-label')
+        if os.path.isfile(_lf):
+            try:
+                _l = open(_lf).read().strip().split('\n')[0][:50]
+                if _l: project = _l
+            except Exception: pass
+
+    # 1.5. notification_title_script (dynamic shell command)
+    if not project:
+        _script = cfg.get('notification_title_script', '').strip()
+        if _script:
+            try:
+                import subprocess as _sp
+                _env = {**os.environ, 'PEON_SESSION_ID': session_id or '', 'PEON_CWD': cwd or '',
+                        'PEON_HOOK_EVENT': event or '', 'PEON_IDE': session_ide or '',
+                        'PEON_SESSION_NAME': os.environ.get('CLAUDE_SESSION_NAME', '')}
+                _r = _sp.run(_script, shell=True, capture_output=True, text=True, timeout=2, env=_env)
+                _out = _r.stdout.strip()[:50]
+                if _r.returncode == 0 and _out:
+                    project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _out)
+            except Exception:
+                pass
+
+    # 2. project_name_map (glob pattern matching)
+    if not project:
+        for _pat, _label in cfg.get('project_name_map', {}).items():
+            if cwd and fnmatch.fnmatch(cwd, _pat):
+                project = str(_label)[:50]; break
+
+    # 3. Static override
+    if not project:
+        _ov = cfg.get('notification_title_override', '')
+        if _ov:
+            project = str(_ov)[:50]
+            project_from_title_override = True
+
+    # 4. Git repo name
+    if not project and cwd:
         try:
-            _l = open(_lf).read().strip().split('\n')[0][:50]
-            if _l: project = _l
-        except Exception: pass
-
-# 1.5. notification_title_script (dynamic shell command)
-if not project:
-    _script = cfg.get('notification_title_script', '').strip()
-    if _script:
-        try:
-            import subprocess as _sp
-            _env = {**os.environ, 'PEON_SESSION_ID': session_id or '', 'PEON_CWD': cwd or '',
-                    'PEON_HOOK_EVENT': event or '', 'PEON_IDE': session_ide or '',
-                    'PEON_SESSION_NAME': os.environ.get('CLAUDE_SESSION_NAME', '')}
-            _r = _sp.run(_script, shell=True, capture_output=True, text=True, timeout=2, env=_env)
-            _out = _r.stdout.strip()[:50]
-            if _r.returncode == 0 and _out:
-                project = re.sub(r'[^a-zA-Z0-9 ._-]', '', _out)
+            import subprocess
+            _git_remote = subprocess.check_output(
+                ['git', 'remote', 'get-url', 'origin'],
+                cwd=cwd, stderr=subprocess.DEVNULL, timeout=2
+            ).decode().strip()
+            project = _git_remote.rstrip('/').rsplit('/', 1)[-1].removesuffix('.git')
         except Exception:
             pass
 
-# 2. project_name_map (glob pattern matching)
-if not project:
-    for _pat, _label in cfg.get('project_name_map', {}).items():
-        if cwd and fnmatch.fnmatch(cwd, _pat):
-            project = str(_label)[:50]; break
+    # 5. Folder name fallback
+    if not project and cwd:
+        project = cwd.rsplit('/', 1)[-1]
+    if not project:
+        # Codex adapter can emit empty/root cwd when launched outside a workspace.
+        # Keep labels agent-specific instead of falling back to "claude".
+        _bundle = os.environ.get('__CFBundleIdentifier', '')
+        if session_ide == 'codex' or str(session_id).startswith('codex-') or _bundle == 'com.openai.codex':
+            project = 'codex'
+        else:
+            project = 'claude'
+    project = re.sub(r'[^a-zA-Z0-9 ._-]', '', project)
+    return project, project_from_title_override
 
-# 3. Static override
-if not project:
-    _ov = cfg.get('notification_title_override', '')
-    if _ov:
-        project = str(_ov)[:50]
-        project_from_title_override = True
-
-# 4. Git repo name
-if not project and cwd:
-    try:
-        import subprocess
-        _git_remote = subprocess.check_output(
-            ['git', 'remote', 'get-url', 'origin'],
-            cwd=cwd, stderr=subprocess.DEVNULL, timeout=2
-        ).decode().strip()
-        project = _git_remote.rstrip('/').rsplit('/', 1)[-1].removesuffix('.git')
-    except Exception:
-        pass
-
-# 5. Folder name fallback
-if not project and cwd:
-    project = cwd.rsplit('/', 1)[-1]
-if not project:
-    # Codex adapter can emit empty/root cwd when launched outside a workspace.
-    # Keep labels agent-specific instead of falling back to "claude".
-    _bundle = os.environ.get('__CFBundleIdentifier', '')
-    if session_ide == 'codex' or str(session_id).startswith('codex-') or _bundle == 'com.openai.codex':
-        project = 'codex'
-    else:
-        project = 'claude'
-project = re.sub(r'[^a-zA-Z0-9 ._-]', '', project)
-ide_label = display_ide_name(session_ide)
-notification_project = f'{project} - {ide_label}' if cfg.get('notification_title_ide', False) and ide_label else project
+def print_project_after_unlock():
+    state_lock.close()
+    print('PROJECT=' + q(resolve_project()[0]))
 
 cmux_session = (
     bool(os.environ.get('CMUX_SURFACE_ID') or os.environ.get('CMUX_PANEL_ID')) and
@@ -6214,7 +6258,7 @@ if suppress_subagent_complete and agent_id and event not in ('SubagentStart', 'S
     log('route', category='none', suppressed=True, reason='subagent_event')
     log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
     write_state(state, state_file)
-    print('PROJECT=' + q(project or ''))
+    print_project_after_unlock()
     print('STATUS=working')
     print('MARKER=')
     print('PEON_EXIT=true')
@@ -6227,7 +6271,7 @@ if event == 'SessionStart':
         write_state(state, state_file)
         log('route', category='none', suppressed=True, reason='compact_source')
         log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
-        print('PROJECT=' + q(project or ''))
+        print_project_after_unlock()
         print('STATUS=ready')
         print('MARKER=')
         print('PEON_EXIT=true')
@@ -6307,7 +6351,7 @@ elif event == 'Notification':
         # Unknown notification type — maintain tab title (e.g. plan mode events)
         log('route', category='none', suppressed=True, reason='unknown_notification')
         log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
-        print('PROJECT=' + q(project or ''))
+        print_project_after_unlock()
         print('STATUS=working')
         print('MARKER=')
         print('PEON_EXIT=true')
@@ -6345,7 +6389,7 @@ elif event == 'PostToolUseFailure':
         # Non-Bash tool failure — no sound, but maintain tab title
         log('route', category='none', suppressed=True, reason='non_bash_tool_failure')
         log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
-        print('PROJECT=' + q(project or ''))
+        print_project_after_unlock()
         print('STATUS=working')
         print('MARKER=')
         print('PEON_EXIT=true')
@@ -6356,7 +6400,7 @@ elif event == 'SubagentStop':
         log('route', category='task.complete', suppressed=True, reason='subagent_stop_suppressed')
         log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
         write_state(state, state_file)
-        print('PROJECT=' + q(project or ''))
+        print_project_after_unlock()
         print('STATUS=working')
         print('MARKER=')
         print('PEON_EXIT=true')
@@ -6377,7 +6421,7 @@ elif event == 'SubagentStart':
     # Maintain parent's tab title while subagent runs (no sound)
     log('route', category='none', suppressed=True, reason='subagent_start')
     log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
-    print('PROJECT=' + q(project or ''))
+    print_project_after_unlock()
     print('STATUS=working')
     print('MARKER=')
     print('PEON_EXIT=true')
@@ -6413,7 +6457,7 @@ else:
     # Unknown event (plan mode, etc.) — no sound, but maintain tab title
     log('route', category='none', suppressed=True, reason='unknown_event')
     log('exit', duration_ms=int((time.monotonic() - _peon_start) * 1000), exit=0)
-    print('PROJECT=' + q(project or ''))
+    print_project_after_unlock()
     print('STATUS=working')
     print('MARKER=')
     print('PEON_EXIT=true')
@@ -6519,6 +6563,7 @@ elif not category:
 # --- Pick sound (skip if no category or paused) ---
 sound_file = ''
 icon_path = ''
+icon_url = ''
 if category and not paused:
     pack_dir = os.path.join(peon_dir, 'packs', active_pack)
     try:
@@ -6564,20 +6609,7 @@ if category and not paused:
                 icon_candidate = 'icon.png'
             if icon_candidate:
                 if icon_candidate.startswith(('http://', 'https://')):
-                    import hashlib, urllib.request
-                    cache_dir = os.path.join(peon_dir, '.icon_cache')
-                    os.makedirs(cache_dir, exist_ok=True)
-                    url_hash = hashlib.md5(icon_candidate.encode()).hexdigest()
-                    ext_parts = icon_candidate.split('?')[0].rsplit('.', 1)
-                    ext = ext_parts[1][:5] if len(ext_parts) > 1 else 'png'
-                    cached = os.path.join(cache_dir, url_hash + '.' + ext)
-                    if not os.path.isfile(cached):
-                        try:
-                            urllib.request.urlretrieve(icon_candidate, cached)
-                        except Exception:
-                            cached = ''
-                    if cached and os.path.isfile(cached):
-                        icon_path = cached
+                    icon_url = icon_candidate
                 else:
                     icon_resolved = os.path.realpath(os.path.join(pack_dir, icon_candidate))
                     if icon_resolved.startswith(pack_root) and os.path.isfile(icon_resolved):
@@ -6683,6 +6715,39 @@ elif not trainer_cfg.get('enabled', False):
 # --- Write state once ---
 if state_dirty:
     write_state(state, state_file)
+state_lock.close()
+
+project, project_from_title_override = resolve_project()
+ide_label = display_ide_name(session_ide)
+notification_project = f'{project} - {ide_label}' if cfg.get('notification_title_ide', False) and ide_label else project
+
+# Remote icons only affect presentation. Avoid waiting for them under the state lock.
+if icon_url:
+    icon_tmp = None
+    try:
+        import hashlib, shutil, urllib.request
+        cache_dir = os.path.join(peon_dir, '.icon_cache')
+        os.makedirs(cache_dir, exist_ok=True)
+        url_hash = hashlib.md5(icon_url.encode()).hexdigest()
+        ext_parts = icon_url.split('?')[0].rsplit('.', 1)
+        ext = ext_parts[1][:5] if len(ext_parts) > 1 else 'png'
+        cached = os.path.join(cache_dir, url_hash + '.' + ext)
+        if not os.path.isfile(cached):
+            with urllib.request.urlopen(icon_url, timeout=2) as response:
+                with tempfile.NamedTemporaryFile(dir=cache_dir, delete=False) as dst:
+                    icon_tmp = dst.name
+                    shutil.copyfileobj(response, dst)
+            os.replace(icon_tmp, cached)
+            icon_tmp = None
+        icon_path = cached
+    except Exception as _e:
+        log('sound', icon_error=str(_e))
+    finally:
+        if icon_tmp is not None:
+            try: os.unlink(icon_tmp)
+            except OSError: pass
+
+if state_dirty:
     # --- Relay state push ---
     if state.get('last_active'):
         import urllib.request as _ureq
