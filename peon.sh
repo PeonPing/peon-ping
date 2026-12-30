@@ -5471,7 +5471,7 @@ export PEON_ENV_HOOK_TTY="$_PEON_HOOK_TTY"
 _PEON_PY_TMP=$(mktemp 2>/dev/null || echo "${TMPDIR:-/tmp}/peon-py-$$.py")
 trap 'rm -f "$_PEON_PY_TMP"' EXIT
 cat > "$_PEON_PY_TMP" <<PEON_LOCAL_PY_EOF
-import sys, json, os, re, random, time, shlex, tempfile, fnmatch
+import sys, json, os, re, random, time, shlex, tempfile, fnmatch, socket
 q = shlex.quote
 _peon_start = time.monotonic()
 
@@ -6752,6 +6752,15 @@ if event == 'Notification':
 elif event == 'PermissionRequest':
     _tpl_key = 'permission'
 _tpl = _templates.get(_tpl_key, '')
+
+def _template_hostname():
+    # A per-shell label wins, so ip-10-0-1-42 can show up as prod-web-1.
+    for key in ('PEON_HOSTNAME', 'HOSTNAME', 'HOST'):
+        value = os.environ.get(key, '').strip()
+        if value:
+            return value
+    return socket.gethostname()
+
 _tpl_vars = _defaultdict(str, {
     'project': project,
     'summary': _template_summary(event_data),
@@ -6761,6 +6770,7 @@ _tpl_vars = _defaultdict(str, {
     'event': event,
     'ide': ide_label,
     'ide_id': session_ide,
+    'hostname': _template_hostname(),
 })
 if _tpl:
     try:
