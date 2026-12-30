@@ -1,13 +1,13 @@
 #!/bin/bash
 # copyright (c) 2026 Atlassian US, Inc.
-# peon-ping adapter for Rovo Dev CLI (Atlassian)
+# peon-ping adapter for Rovo CLI and Rovo Dev CLI (Atlassian)
 # Translates Rovo Dev event hook names into peon.sh stdin JSON
 #
 # Rovo Dev CLI fires shell commands on agent lifecycle events.
 # The event name is passed as a CLI argument ($1), and the full JSON payload
 # is piped to stdin (same pattern as Claude Code / Kiro hooks).
 #
-# Setup: Add to ~/.rovodev/config.yml:
+# Setup: Add to ~/.rovo/config.yml (Rovo CLI) or ~/.rovodev/config.yml (Rovo Dev CLI):
 #
 #   eventHooks:
 #     events:

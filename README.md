@@ -738,7 +738,7 @@ peon-ping works with any agentic IDE that supports hooks. Adapters translate IDE
 | **Google Antigravity** | Adapter | `bash adapters/antigravity.sh` / `powershell adapters/antigravity.ps1`. For headless / macOS LaunchAgent use, also see `bash adapters/antigravity-py.sh --install` (Python `watchdog` watcher; requires `pip3 install watchdog`). The Python watcher parses `brain/**/transcript.jsonl` for turn boundaries and `cli.log` for permission prompts, giving the same five sounds as Claude Code. Legacy `conversations/*.pb` and `*.db` sessions without a transcript fall back to a 45s idle timer (`ANTIGRAVITY_IDLE_SECONDS`). |
 | **Kimi Code** | Adapter | `bash adapters/kimi.sh --install` / `powershell adapters/kimi.ps1 -Install` ([setup](#kimi-code-setup)) |
 | **OpenClaw** | Adapter | Call `adapters/openclaw.sh <event>` (or `openclaw.ps1`) from your OpenClaw skill |
-| **Rovo Dev CLI** | Adapter | Auto-registered by `install.sh` if `~/.rovodev` exists, or add hooks to `~/.rovodev/config.yml` manually ([setup](#rovo-dev-cli-setup)) |
+| **Rovo Dev CLI** / **Rovo CLI** | Adapter | Auto-registered by `install.sh` if `~/.rovodev` or `~/.rovo` exists, or add hooks to `~/.rovodev/config.yml` / `~/.rovo/config.yml` manually ([setup](#rovo-dev-cli-setup)) |
 | **DeepAgents** | Adapter | `bash adapters/deepagents.sh` / `powershell adapters/deepagents.ps1` ([setup](#deepagents-setup)) |
 | **oh-my-pi (omp)** | Adapter | `bash adapters/omp.sh` ([setup](#oh-my-pi-omp-setup)) |
 | **Qwen Code** | Adapter | Add hooks pointing to `adapters/qwen.sh` (or `.ps1` on Windows) ([setup](#qwen-code-setup)) |
@@ -1104,17 +1104,17 @@ Create `~/.kiro/agents/peon-ping.json`:
 
 ### Rovo Dev CLI setup
 
-A shell adapter for [Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/) (Atlassian) with full [CESP v1.0](https://github.com/PeonPing/openpeon) conformance.
+A shell adapter for [Rovo Dev CLI](https://developer.atlassian.com/cloud/rovo/) (Atlassian) with full [CESP v1.0](https://github.com/PeonPing/openpeon) conformance. It also works with Rovo CLI (`rovo`), which reads the same event hooks from `~/.rovo/config.yml`.
 
 **Auto-setup:**
 
-If `~/.rovodev/config.yml` exists when you run `install.sh` or `peon-ping-setup`, event hooks are registered automatically.
+If `~/.rovodev/config.yml` exists when you run `install.sh` or `peon-ping-setup`, event hooks are registered automatically. `install.sh` does the same for Rovo CLI when `~/.rovo` exists.
 
 **Manual setup:**
 
 1. Ensure peon-ping is installed (`curl -fsSL https://peonping.com/install | bash`)
 
-2. Add to `~/.rovodev/config.yml`:
+2. Add to `~/.rovodev/config.yml` (Rovo Dev CLI) or `~/.rovo/config.yml` (Rovo CLI):
 
    ```yaml
    eventHooks:
@@ -1130,7 +1130,7 @@ If `~/.rovodev/config.yml` exists when you run `install.sh` or `peon-ping-setup`
            - command: bash ~/.claude/hooks/peon-ping/adapters/rovodev.sh on_tool_permission
    ```
 
-3. Restart Rovo Dev CLI for the hooks to take effect.
+3. Restart Rovo Dev CLI or Rovo CLI for the hooks to take effect.
 
 **Event mapping:**
 

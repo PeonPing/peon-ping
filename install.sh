@@ -49,7 +49,7 @@ Options:
   --init-local-config  Create local config only, then exit
   --all                Install all packs
   --no-rc              Skip .bashrc/.zshrc/fish config modifications
-  --rovodev-only       Only register Rovo Dev CLI hooks, then exit
+  --rovodev-only       Only register Rovo CLI / Rovo Dev CLI hooks, then exit
   --packs=<a,b,c>      Install specific packs
   --lang=<en,fr,...>   Install only packs matching language(s)
 HELPEOF
@@ -70,18 +70,30 @@ OPENCLAW_BASE="$HOME/.openclaw"
 KIMI_BASE="$HOME/.kimi"
 
 # --- Handle --rovodev-only mode (for homebrew delegation) ---
+# Rovo Dev CLI (acli rovodev) reads ~/.rovodev/config.yml. Rovo CLI (rovo) reads
+# ~/.rovo/config.yml with the same eventHooks format. Register in each that exists.
 if [ "$ROVODEV_ONLY" = true ]; then
-  ROVODEV_CONFIG="$HOME/.rovodev/config.yml"
-  ROVODEV_CONFIG_YAML="$HOME/.rovodev/config.yaml"
   ROVODEV_ADAPTER="$GLOBAL_BASE/hooks/peon-ping/adapters/rovodev.sh"
+  ROVO_FOUND=false
 
-  # Check both .yml and .yaml extensions
-  if [ ! -f "$ROVODEV_CONFIG" ] && [ -f "$ROVODEV_CONFIG_YAML" ]; then
-    ROVODEV_CONFIG="$ROVODEV_CONFIG_YAML"
-  fi
+  for ROVO_DIR in "$HOME/.rovodev" "$HOME/.rovo"; do
+    [ -d "$ROVO_DIR" ] || continue
+    ROVO_FOUND=true
+    if [ "$ROVO_DIR" = "$HOME/.rovo" ]; then
+      ROVO_NAME="Rovo CLI"
+    else
+      ROVO_NAME="Rovo Dev CLI"
+    fi
+    ROVODEV_CONFIG="$ROVO_DIR/config.yml"
+    ROVODEV_CONFIG_YAML="$ROVO_DIR/config.yaml"
 
-  if [ -f "$ROVODEV_CONFIG" ]; then
-    python3 -c "
+    # Check both .yml and .yaml extensions
+    if [ ! -f "$ROVODEV_CONFIG" ] && [ -f "$ROVODEV_CONFIG_YAML" ]; then
+      ROVODEV_CONFIG="$ROVODEV_CONFIG_YAML"
+    fi
+
+    if [ -f "$ROVODEV_CONFIG" ]; then
+      python3 -c "
 import os, sys
 
 config_path = '$ROVODEV_CONFIG'
@@ -238,21 +250,21 @@ else:
         changed = True
 
     if not changed:
-        print('peon-ping hooks already present in Rovo Dev CLI config — skipping')
+        print('peon-ping hooks already present in $ROVO_NAME config — skipping')
         sys.exit(0)
 
     with open(config_path, 'w') as f:
         f.write('\n'.join(lines))
-    print('Missing Rovo Dev CLI event hooks added to ' + config_path)
-    print('Restart Rovo Dev CLI for hooks to take effect.')
+    print('Missing $ROVO_NAME event hooks added to ' + config_path)
+    print('Restart $ROVO_NAME for hooks to take effect.')
     sys.exit(0)
 
-print('Rovo Dev CLI event hooks registered in ' + config_path)
-print('Restart Rovo Dev CLI for hooks to take effect.')
+print('$ROVO_NAME event hooks registered in ' + config_path)
+print('Restart $ROVO_NAME for hooks to take effect.')
 "
-  elif [ -d "$HOME/.rovodev" ]; then
-    # Directory exists but no config file — create one with just eventHooks
-    cat > "$ROVODEV_CONFIG" <<ROVOEOF
+    else
+      # Directory exists but no config file — create one with just eventHooks
+      cat > "$ROVODEV_CONFIG" <<ROVOEOF
 eventHooks:
   events:
     - name: on_complete
@@ -280,10 +292,13 @@ eventHooks:
       commands:
         - command: bash $ROVODEV_ADAPTER on_session_end
 ROVOEOF
-    echo "Rovo Dev CLI event hooks created at $ROVODEV_CONFIG"
-    echo "Restart Rovo Dev CLI for hooks to take effect."
-  else
-    echo "Error: ~/.rovodev directory not found" >&2
+      echo "$ROVO_NAME event hooks created at $ROVODEV_CONFIG"
+      echo "Restart $ROVO_NAME for hooks to take effect."
+    fi
+  done
+
+  if [ "$ROVO_FOUND" = false ]; then
+    echo "Error: neither ~/.rovo nor ~/.rovodev directory found" >&2
     echo "For manual setup, see: https://github.com/PeonPing/peon-ping#rovo-dev-cli-setup"
     exit 1
   fi
@@ -1543,10 +1558,10 @@ if [ "$LOCAL_MODE" != true ] && [ -d "$CODEX_DIR" ]; then
   fi
 fi
 
-# --- Register event hooks for Rovo Dev CLI if ~/.rovodev exists ---
-if [ -d "$HOME/.rovodev" ]; then
+# --- Register event hooks for Rovo CLI / Rovo Dev CLI if ~/.rovo or ~/.rovodev exists ---
+if [ -d "$HOME/.rovo" ] || [ -d "$HOME/.rovodev" ]; then
   echo ""
-  echo "Detected Rovo Dev CLI installation, registering event hooks..."
+  echo "Detected Rovo CLI / Rovo Dev CLI installation, registering event hooks..."
   # Re-invoke ourselves with --rovodev-only to handle config registration
   # This avoids duplicating the YAML manipulation logic. Propagate --openpeon
   # so the child reroots GLOBAL_BASE and registers the rovodev adapter under

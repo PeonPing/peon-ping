@@ -1246,9 +1246,21 @@ _kimi_test_teardown() {
   [ "$status" -eq 0 ]
 }
 
-@test "--rovodev-only exits 1 when ~/.rovodev dir does not exist" {
+@test "--rovodev-only exits 1 when neither ~/.rovo nor ~/.rovodev exists" {
   run bash "$CLONE_DIR/install.sh" --rovodev-only
   [ "$status" -eq 1 ]
+}
+
+@test "--rovodev-only creates ~/.rovo/config.yml for Rovo CLI" {
+  mkdir -p "$TEST_HOME/.rovo"
+  mkdir -p "$TEST_HOME/.claude/hooks/peon-ping/adapters"
+  echo '#!/bin/bash' > "$TEST_HOME/.claude/hooks/peon-ping/adapters/rovodev.sh"
+  run bash "$CLONE_DIR/install.sh" --rovodev-only
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Rovo CLI event hooks created at $TEST_HOME/.rovo/config.yml"* ]]
+  grep -q "rovodev.sh on_complete" "$TEST_HOME/.rovo/config.yml"
+  grep -q "rovodev.sh on_tool_permission" "$TEST_HOME/.rovo/config.yml"
+  [ ! -d "$TEST_HOME/.rovodev" ]
 }
 
 @test "--rovodev-only creates config.yml when dir exists but no config" {
