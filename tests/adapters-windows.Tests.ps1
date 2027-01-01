@@ -1642,12 +1642,12 @@ Describe "Embedded peon.ps1 Hook Script" {
 
     It "supports pause CLI command in README-style and legacy form" {
         $script:peonHookContent | Should -Match '"\^\(--\)\?\(pause\|mute\)\$"'
-        $script:peonHookContent | Should -Match '"enabled": false'
+        $script:peonHookContent | Should -Match '-NotePropertyName "enabled" -NotePropertyValue \$false'
     }
 
     It "supports resume CLI command in README-style and legacy form" {
         $script:peonHookContent | Should -Match '"\^\(--\)\?\(resume\|unmute\)\$"'
-        $script:peonHookContent | Should -Match '"enabled": true'
+        $script:peonHookContent | Should -Match '-NotePropertyName "enabled" -NotePropertyValue \$true'
     }
 
     It "supports status CLI command in README-style and legacy form" {

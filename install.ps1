@@ -1024,27 +1024,26 @@ if ($Command) {
 
     switch -Regex ($Command) {
         "^(--)?toggle$" {
-            $raw = Get-PeonConfigRaw $ConfigPath
-            $cfg = $raw | ConvertFrom-Json
+            # Set only the top-level key: tts.enabled, trainer.enabled, etc. are separate settings.
+            $cfg = Get-PeonConfigRaw $ConfigPath | ConvertFrom-Json
             $newState = -not $cfg.enabled
-            $raw = Get-Content $ConfigPath -Raw
-            $updated = $raw -replace '"enabled"\s*:\s*(true|false)', "`"enabled`": $($newState.ToString().ToLower())"
-            if ($updated -ne $raw) { Write-PeonTextFile $ConfigPath $updated }
+            $cfg | Add-Member -NotePropertyName "enabled" -NotePropertyValue $newState -Force
+            Set-PeonConfig $cfg $ConfigPath
             $state = if ($newState) { "ENABLED" } else { "PAUSED" }
             Write-Host "peon-ping: $state" -ForegroundColor Cyan
             return
         }
         "^(--)?(pause|mute)$" {
-            $raw = Get-Content $ConfigPath -Raw
-            $updated = $raw -replace '"enabled"\s*:\s*(true|false)', '"enabled": false'
-            if ($updated -ne $raw) { Write-PeonTextFile $ConfigPath $updated }
+            $cfg = Get-PeonConfigRaw $ConfigPath | ConvertFrom-Json
+            $cfg | Add-Member -NotePropertyName "enabled" -NotePropertyValue $false -Force
+            Set-PeonConfig $cfg $ConfigPath
             Write-Host "peon-ping: PAUSED" -ForegroundColor Yellow
             return
         }
         "^(--)?(resume|unmute)$" {
-            $raw = Get-Content $ConfigPath -Raw
-            $updated = $raw -replace '"enabled"\s*:\s*(true|false)', '"enabled": true'
-            if ($updated -ne $raw) { Write-PeonTextFile $ConfigPath $updated }
+            $cfg = Get-PeonConfigRaw $ConfigPath | ConvertFrom-Json
+            $cfg | Add-Member -NotePropertyName "enabled" -NotePropertyValue $true -Force
+            Set-PeonConfig $cfg $ConfigPath
             Write-Host "peon-ping: ENABLED" -ForegroundColor Green
             return
         }
