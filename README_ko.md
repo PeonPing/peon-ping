@@ -226,6 +226,7 @@ Claude에게 직접 설정을 변경해달라고 요청할 수도 있습니다 �
   ```
 - **pack_rotation**: 팩 이름 배열 (예: `["peon", "sc_kerrigan", "peasant"]`). `pack_rotation_mode`가 `random` 또는 `round-robin`일 때 사용. 빈 배열 `[]`로 두면 `default_pack` (또는 `path_rules` / `ide_rules`)만 사용합니다.
 - **pack_rotation_mode**: `"random"` (기본값), `"round-robin"`, 또는 `"session_override"`. `random`/`round-robin`은 각 세션마다 `pack_rotation`에서 하나의 팩을 선택합니다. `session_override`는 `/peon-ping-use <pack>` 명령으로 세션별로 팩을 지정합니다. 유효하지 않거나 누락된 팩은 계층 구조에 따라 폴백됩니다. (`"agentskill"`은 `"session_override"`의 레거시 별칭으로 계속 사용 가능합니다.)
+- **pack_rotation_active_window_seconds** (default `0`) — 셸 훅의 `random` 또는 `round-robin` 모드에서 양수(예: `300`초)를 설정하면 해당 시간 내에 활동이 저장된 세션에 할당된 팩을 건너뜁니다. 모든 팩이 사용 중이면 마지막 사용 시점이 가장 오래된 팩을 선택합니다. 기존 할당과 상속이 우선합니다. 빠른 경로의 도구 이벤트는 시간 갱신을 건너뛰므로 도구만 사용하는 긴 턴에서는 예약이 만료될 수 있습니다.
 - **session_ttl_days** (number, 기본값: 7): N일이 지난 오래된 세션별 팩 할당을 만료시킵니다. `session_override` 모드 사용 시 `.state.json`이 무한히 커지는 것을 방지합니다.
 
 ## Peon 트레이너
